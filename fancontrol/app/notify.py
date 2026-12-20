@@ -63,7 +63,7 @@ def norm_channels(raw):
 
 
 def norm_schedule(raw):
-    """定时点规整：时间必须合法，三项内容至少选一个，同一时间只留一条。"""
+    """定时点规整：时间必须合法，至少选一项内容，同一时间只留一条。"""
     out, seen = [], set()
     if not isinstance(raw, (list, tuple)):
         return out
@@ -76,8 +76,9 @@ def norm_schedule(raw):
         item = {"time": t,
                 "power": bool(it.get("power")),
                 "traffic": bool(it.get("traffic")),
-                "plan": bool(it.get("plan"))}
-        if not (item["power"] or item["traffic"] or item["plan"]):
+                "plan": bool(it.get("plan")),
+                "weather": bool(it.get("weather"))}
+        if not (item["power"] or item["traffic"] or item["plan"] or item["weather"]):
             continue
         seen.add(t)
         out.append(item)
@@ -87,20 +88,41 @@ def norm_schedule(raw):
     return out
 
 
+def norm_alert(raw):
+    if not isinstance(raw, dict):
+        raw = {}
+    return {"enabled": bool(raw.get("enabled"))}
+
+
 def norm_threshold(raw):
     if not isinstance(raw, dict):
         raw = {}
+    # v1.9.4 及更早的配置里没有 hold_min，用它区分「老文件」和「新版存过的」。
+    legacy = "hold_min" not in raw
     try:
         speed = int(float(raw.get("speed")))
     except (TypeError, ValueError):
-        speed = 80
+        speed = 100
+    # 老版默认阈值是 80%，而新版是 100% —— 没动过这一项的人升上来直接抬到 100，
+    # 省得装完还得自己去页面改一遍。真手动设过 80 的，新版存一次就会带上
+    # hold_min，之后不再被这段逻辑碰。
+    if legacy and speed == 80:
+        speed = 100
     speed = max(1, min(100, speed))
+    # 连续满多少分钟才发。风扇偶尔冲一下高转速是正常的（比如临时拷大文件），
+    # 只认「一直下不来」，否则每次尖峰都推一条，人就不看了。
+    try:
+        hold = int(float(raw.get("hold_min")))
+    except (TypeError, ValueError):
+        hold = 5
+    hold = max(1, min(120, hold))
     try:
         cool = int(float(raw.get("cooldown_min")))
     except (TypeError, ValueError):
         cool = 30
     cool = max(1, min(1440, cool))
-    return {"enabled": bool(raw.get("enabled")), "speed": speed, "cooldown_min": cool}
+    return {"enabled": bool(raw.get("enabled")), "speed": speed,
+            "hold_min": hold, "cooldown_min": cool}
 
 
 def norm_base(base):
@@ -127,6 +149,7 @@ def conf(cfg):
         "channels": norm_channels(n.get("channels")),
         "schedule": norm_schedule(n.get("schedule")),
         "threshold": norm_threshold(n.get("threshold")),
+        "alert": norm_alert(n.get("alert")),
         "timeout": DEFAULT_TIMEOUT,
     }
 
@@ -331,6 +354,50 @@ def _plan_info():
     return {"ok": True, "rows": rows}
 
 
+def _weather_daily_rows(now=None):
+    """日报里的天气块：实况 + 今明后三天 + 生效预警（有才写）。读天气缓存，不打接口。"""
+    try:
+        import weather
+        cache = weather.read_cache() or {}
+    except Exception as e:
+        return ["读取失败（%s）" % e]
+    if not cache.get("ok"):
+        msg = str(cache.get("error") or "").strip()
+        return ["暂缺：" + (msg[:40] if msg else "还没配置天气，见概览页")]
+    rows = []
+    n = cache.get("now") or {}
+    if n.get("text") or n.get("temp") is not None:
+        seg = "实况" + GAP + (n.get("text") or "—")
+        if n.get("temp") is not None:
+            seg += GAP + "%d°C" % round(float(n["temp"]))
+        rows.append(seg)
+    daily = cache.get("daily") or []
+    today = time.strftime("%Y-%m-%d", time.localtime(now or time.time()))
+    aligned = bool(daily) and (daily[0].get("date") == today)
+    labels = ["今天", "明天", "后天"] if aligned else []
+    for i, d in enumerate(daily[:3]):
+        lab = labels[i] if i < len(labels) else (str(d.get("date") or "")[5:] or "第%d天" % (i + 1))
+        seg = lab + GAP + (d.get("text") or "—")
+        lo, hi = d.get("temp_min"), d.get("temp_max")
+        if lo is not None and hi is not None:
+            seg += GAP + "%d~%d°C" % (round(float(lo)), round(float(hi)))
+        rows.append(seg)
+    warns = cache.get("warnings") or []
+    if warns:
+        names = []
+        for w in warns[:3]:
+            nm = (str(w.get("level") or "") + str(w.get("type") or "")).strip() \
+                or str(w.get("title") or "预警").strip()
+            names.append(nm)
+        tail = "、".join(names)
+        if len(warns) > 3:
+            tail += " 等 %d 条" % len(warns)
+        rows.append("预警" + GAP + tail)
+    if not rows:
+        rows.append("暂无数据")
+    return rows
+
+
 def build_daily(cfg, item, now=None):
     """拼一条「日报」。只包含这一项勾选的内容，缺数据的项如实标注。
 
@@ -349,6 +416,8 @@ def build_daily(cfg, item, now=None):
         blocks.append(_block("🌐 流量", _yesterday_traffic(cfg)["rows"]))
     if item.get("plan"):
         blocks.append(_block("⏰ 开关机计划", _plan_info()["rows"]))
+    if item.get("weather"):
+        blocks.append(_block("🌤 天气预报", _weather_daily_rows(now)))
 
     lines = []
     for b in blocks:
@@ -360,7 +429,16 @@ def build_daily(cfg, item, now=None):
     return title, "\n".join(lines)
 
 
-def build_threshold(fan_state, speed, limit, now=None):
+def _fmt_span(sec):
+    """持续时间说人话：5 分钟 / 1 小时 20 分钟。"""
+    sec = int(max(0, sec))
+    if sec < 3600:
+        return "%d 分钟" % max(1, sec // 60)
+    h, m = sec // 3600, (sec % 3600) // 60
+    return "%d 小时 %d 分钟" % (h, m) if m else "%d 小时" % h
+
+
+def build_threshold(fan_state, speed, limit, now=None, held=None):
     now = now or time.time()
     rows = []
     if fan_state.get("cpu_temp") is not None:
@@ -369,10 +447,75 @@ def build_threshold(fan_state, speed, limit, now=None):
         rows.append("硬盘" + GAP + "%s°C" % fan_state["hdd_temp"])
     if not rows:
         rows.append("温度读不到")
-    # 转速与阈值已经在标题里说过了，正文只补温度，不重复
+    rows.append("阈值" + GAP + "%d%%" % limit)
+    # 转速与持续时长已经在标题里说过了，正文只补温度与阈值
     lines = _block("🌡 当前温度", rows) + [
         SEP, "🕘 " + time.strftime("%m-%d %H:%M", time.localtime(now))]
-    title = "🔥 风扇转速 %d%%，已超过阈值 %d%%" % (speed, limit)
+    if held:
+        title = "🔥 风扇转速 %d%%，持续 %s" % (speed, _fmt_span(held))
+    else:
+        title = "🔥 风扇转速 %d%%，已超过阈值 %d%%" % (speed, limit)
+    return title, "\n".join(lines)
+
+
+# 气象预警级别：红 > 橙 > 黄 > 蓝
+_LEVEL_EMOJI = {"红": "🔴", "橙": "🟠", "黄": "🟡", "蓝": "🔵"}
+_LEVEL_RANK = {"红": 0, "橙": 1, "黄": 2, "蓝": 3}
+
+
+def _level_color(level):
+    s = str(level or "")
+    for k in ("红", "橙", "黄", "蓝"):
+        if k in s:
+            return k
+    low = s.lower()
+    for k, c in (("red", "红"), ("orange", "橙"), ("yellow", "黄"), ("blue", "蓝")):
+        if k in low:
+            return c
+    return ""
+
+
+def warn_key(w):
+    """同一条预警的唯一键：优先平台 id，其次标题/灾种 + 级别 + 发布时间。"""
+    wid = str(w.get("id") or "").strip()
+    if wid:
+        return wid[:120]
+    parts = [str(w.get("title") or w.get("type") or "").strip(),
+             str(w.get("level") or "").strip(),
+             str(w.get("issue_time") or "").strip()]
+    return "|".join(parts)[:160]
+
+
+def build_warning(warns, cache=None, now=None):
+    """气象预警推送。多条合并成一条，级别高的排前面。"""
+    now = now or time.time()
+    cache = cache or {}
+    ws = [w for w in (warns or []) if isinstance(w, dict)]
+    ws.sort(key=lambda w: _LEVEL_RANK.get(_level_color(w.get("level")), 9))
+    place = str(cache.get("location") or cache.get("city") or "").strip()
+    lines = []
+    for w in ws[:3]:
+        lv = _level_color(w.get("level"))
+        typ = str(w.get("type") or "").strip()
+        emo = _LEVEL_EMOJI.get(lv, "⚠️")
+        if typ:
+            head = emo + " " + typ + (("（%s色预警）" % lv) if lv else "")
+        else:
+            head = emo + " " + (str(w.get("title") or "气象预警").strip())
+        rows = []
+        it = str(w.get("issue_time") or "").strip()
+        if it:
+            rows.append("发布" + GAP + it)
+        desc = " ".join(str(w.get("description") or "").split())
+        if desc:
+            rows.append("说明" + GAP + (desc[:56] + "…" if len(desc) > 56 else desc))
+        lines += _block(head, rows or ["已生效"])
+        lines.append(SEP)
+    if len(ws) > 3:
+        lines.append("… 另有 %d 条预警" % (len(ws) - 3))
+        lines.append(SEP)
+    lines.append("🕘 " + time.strftime("%m-%d %H:%M", time.localtime(now)))
+    title = "⚠️ 气象预警 %d 条" % len(ws) + ((" · " + place) if place else "")
     return title, "\n".join(lines)
 
 
@@ -402,8 +545,28 @@ def load_state():
         thr = float(data.get("threshold_ts") or 0)
     except (TypeError, ValueError):
         thr = 0.0
+    # 这一轮超阈值的起始时刻，用来判「连续满了 N 分钟」。掉下阈值就清零。
+    try:
+        since = float(data.get("threshold_since") or 0)
+    except (TypeError, ValueError):
+        since = 0.0
     last = data.get("last")
+    # 已推送过的气象预警（键 -> 推送时刻），同一条预警只提醒一次
+    alerted = {}
+    raw_alerted = data.get("alerted")
+    if isinstance(raw_alerted, dict):
+        for k, v in raw_alerted.items():
+            try:
+                alerted[str(k)] = float(v)
+            except (TypeError, ValueError):
+                continue
+    try:
+        retry = float(data.get("alert_retry_after") or 0)
+    except (TypeError, ValueError):
+        retry = 0.0
     return {"v": 1, "slots": clean, "threshold_ts": thr,
+            "threshold_since": since, "alerted": alerted,
+            "alert_retry_after": retry,
             "last": last if isinstance(last, dict) else {}}
 
 
@@ -427,6 +590,16 @@ def _prune(st, now=None):
     for k in list(slots.keys()):
         if k[:10] < cutoff:
             del slots[k]
+    # 已推送的预警键保留两周；预警本身一般也就几小时到几天
+    alerted = st.get("alerted")
+    if isinstance(alerted, dict):
+        cut = now - 14 * 86400
+        for k in list(alerted.keys()):
+            try:
+                if float(alerted[k]) < cut:
+                    del alerted[k]
+            except (TypeError, ValueError):
+                del alerted[k]
     return st
 
 
@@ -464,8 +637,12 @@ def tick(cfg, fan_state=None, now=None):
 
     t = c["threshold"]
     # 开机全速期间不判阈值：那一段本来就是故意拉满的，报了也是噪音。
-    if (t["enabled"] and fan_state is not None
-            and now - _STARTED > WARMUP_SECONDS):
+    if not t["enabled"]:
+        # 关掉告警后再打开，不该拿关闭之前的计时继续算
+        if st.get("threshold_since"):
+            st["threshold_since"] = 0.0
+            dirty = True
+    elif fan_state is not None and now - _STARTED > WARMUP_SECONDS:
         speed = fan_state.get("current_speed")
         if speed is None:
             speed = fan_state.get("target_speed")
@@ -473,18 +650,76 @@ def tick(cfg, fan_state=None, now=None):
             speed = int(speed)
         except (TypeError, ValueError):
             speed = None
-        if (speed is not None and speed >= t["speed"]
+        over = (speed is not None and speed >= t["speed"]
                 and not fan_state.get("boot_boost_active")
-                and not fan_state.get("paused")):
-            if now - float(st.get("threshold_ts") or 0) >= t["cooldown_min"] * 60:
-                title, body = build_threshold(fan_state, speed, t["speed"], now)
+                and not fan_state.get("paused"))
+        if not over:
+            # 掉下阈值、被暂停、或正处在开机全速里 —— 连续性断了，计时清零。
+            if st.get("threshold_since"):
+                st["threshold_since"] = 0.0
+                dirty = True
+        else:
+            since = float(st.get("threshold_since") or 0)
+            # 超过一天的老时间戳不认（中间可能关过机，连续性无从谈起）
+            if since <= 0 or now - since > 86400:
+                since = now
+                st["threshold_since"] = since
+                dirty = True
+            held = now - since
+            if (held >= t["hold_min"] * 60
+                    and now - float(st.get("threshold_ts") or 0) >= t["cooldown_min"] * 60):
+                title, body = build_threshold(fan_state, speed, t["speed"], now, held)
                 r = push(c, title, body)
                 st["threshold_ts"] = now
+                st["threshold_since"] = now   # 发出去之后重新计时
                 st["last"] = {"ts": now, "kind": "threshold", "title": title,
                               "ok": r["ok"], "error": r["error"], "sent": r["sent"]}
                 dirty = True
                 fired.append({"kind": "threshold", "speed": speed, "title": title,
+                              "held": int(held),
                               "ok": r["ok"], "error": r["error"], "sent": r["sent"]})
+
+    # 气象预警：天气缓存里出现没推过的预警 → 合并推一条。同一条只提醒一次；
+    # 释放后再出现（新的发布时间 / 新 id）会重新提醒。
+    if c["alert"]["enabled"] and now - _STARTED > WARMUP_SECONDS:
+        try:
+            retry_after = float(st.get("alert_retry_after") or 0)
+        except (TypeError, ValueError):
+            retry_after = 0.0
+        if now >= retry_after:
+            try:
+                import weather
+                wcache = weather.read_cache() or {}
+            except Exception:
+                wcache = {}
+            if wcache.get("ok"):
+                alerted = st.get("alerted")
+                if not isinstance(alerted, dict):
+                    alerted = {}
+                    st["alerted"] = alerted
+                fresh = []
+                for w in (wcache.get("warnings") or []):
+                    if not isinstance(w, dict):
+                        continue
+                    k = warn_key(w)
+                    if k and k not in alerted:
+                        fresh.append(w)
+                if fresh:
+                    title, body = build_warning(fresh, wcache, now)
+                    r = push(c, title, body)
+                    st["last"] = {"ts": now, "kind": "alert", "title": title,
+                                  "ok": r["ok"], "error": r["error"], "sent": r["sent"]}
+                    fired.append({"kind": "alert", "title": title, "count": len(fresh),
+                                  "ok": r["ok"], "error": r["error"], "sent": r["sent"]})
+                    dirty = True
+                    if r["ok"]:
+                        for w in fresh:
+                            k = warn_key(w)
+                            if k:
+                                alerted[k] = now
+                    else:
+                        # 推送渠道挂了：5 分钟后再重试，别每 20 秒捶一次
+                        st["alert_retry_after"] = now + 300
 
     if dirty:
         _prune(st, now)
@@ -512,4 +747,5 @@ def test(cfg, overrides=None):
 def last_result():
     st = load_state()
     return {"last": st.get("last") or {}, "threshold_ts": st.get("threshold_ts") or 0,
+            "threshold_since": st.get("threshold_since") or 0,
             "slots": sorted((st.get("slots") or {}).keys())[-5:]}

@@ -102,15 +102,19 @@ METRICS_DEFAULT = {
 # 消息推送 —— 调用 AutoDocker 的 /api/push，渠道与凭据都在那边，这里只存令牌
 #   enabled  : 总开关
 #   schedule : 定时点，每项自带要带哪几类内容（功耗 / 流量 / 开关机计划）
-#   threshold: 转速阈值告警，开机全速期间不判
+#   threshold: 转速阈值告警，开机全速期间不判；要连续满 hold_min 分钟才发
 NOTIFY_DEFAULT = {
     "enabled": False,
     "base_url": "",
     "token": "",
     "channels": [],              # 空 = all，交给 AutoDocker 挑已就绪渠道
     "schedule": [],
-    "threshold": {"enabled": False, "speed": 80, "cooldown_min": 30},
+    "threshold": {"enabled": False, "speed": 100, "hold_min": 5, "cooldown_min": 30},
+    "alert": {"enabled": False},   # 气象预警推送
 }
+
+# 天气预报（晴川观象 qc-meteo，Token 用户自己去官网领取后填在页面上）
+WEATHER_DEFAULT = {"enabled": False, "token": "", "city": ""}
 
 
 # ---------------------------------------------------------------------------
@@ -146,6 +150,7 @@ DEFAULT_CONFIG = {
     "boot_boost": dict(BOOT_BOOST_DEFAULT),  # 开机后先全速转一会儿
     "metrics": json.loads(json.dumps(METRICS_DEFAULT)),  # 流量与功耗统计
     "notify": json.loads(json.dumps(NOTIFY_DEFAULT)),    # 消息推送（AutoDocker）
+    "weather": json.loads(json.dumps(WEATHER_DEFAULT)),  # 天气预报（晴川观象）
     "hdd_devices_blacklist": [],  # 排除的块设备名，如 ["sda"]
 }
 
@@ -196,7 +201,8 @@ def load_config() -> dict:
                 # 嵌套配置必须深合并，浅合并会让老配置缺新增子项时整段丢掉默认值：
                 # 比如升级后 user 里只有 {"enabled": true}，power/traffic 就全没了。
                 for key, defaults in (("metrics", METRICS_DEFAULT),
-                                      ("notify", NOTIFY_DEFAULT)):
+                                      ("notify", NOTIFY_DEFAULT),
+                                      ("weather", WEATHER_DEFAULT)):
                     cfg[key] = _deep_merge(defaults, user.get(key))
         except Exception as e:
             log("配置文件解析失败，使用默认配置: %s" % e)
@@ -972,19 +978,22 @@ def _notify_loop():
                         % (c["base_url"],
                            "、".join(notify.CHANNEL_TEXT[x] for x in c["channels"]) or "全部已就绪",
                            len(c["schedule"]),
-                           ("%d%% / 冷却 %d 分钟" % (c["threshold"]["speed"], c["threshold"]["cooldown_min"]))
+                           ("%d%% / 连续 %d 分钟 / 冷却 %d 分钟"
+                            % (c["threshold"]["speed"], c["threshold"]["hold_min"],
+                               c["threshold"]["cooldown_min"]))
                            if c["threshold"]["enabled"] else "关闭"))
                 else:
                     log("消息推送已开启，但地址或令牌没填 —— 暂不发送")
 
             fired = notify.tick(cfg, read_state())
             for f in fired:
+                kind = {"schedule": "定时", "threshold": "阈值", "alert": "天气预警"}.get(f.get("kind"), "推送")
                 log("[notify] %s 推送成功：%s（%s）"
-                    % ("定时" if f["kind"] == "schedule" else "阈值", f["title"],
+                    % (kind, f["title"],
                        "、".join(x.get("channel", "") for x in f.get("sent") or []) or "无回执")
                     if f["ok"] else
                     "[notify] %s 推送失败：%s —— %s"
-                    % ("定时" if f["kind"] == "schedule" else "阈值", f["title"], f["error"]))
+                    % (kind, f["title"], f["error"]))
             time.sleep(20)
         except Exception as e:
             # 推送只是附带功能，出任何问题都不能把守护进程带走
@@ -992,6 +1001,41 @@ def _notify_loop():
                 err_ts = time.time()
                 log("消息推送线程异常: %s" % e)
             time.sleep(30)
+
+
+# ---------------------------------------------------------------------------
+# 天气预报（晴川观象）
+# ---------------------------------------------------------------------------
+def _weather_loop():
+    """天气 / 预警刷新：每 30 秒看一眼是否过了 10 分钟 TTL，到点才真请求。
+
+    只负责把数据写进 weather_cache.json；页面和推送线程都读那份缓存，
+    这样接口慢或挂了也不会卡住别的循环。
+    """
+    last_note = ""
+    while True:
+        try:
+            cfg = load_config()
+            w = cfg.get("weather") or {}
+            if w.get("enabled") and w.get("token") and w.get("city"):
+                import weather
+                cache = weather.refresh_if_due(cfg) or {}
+                note = "%s|%s" % (cache.get("state"), cache.get("error") or "")
+                if note != last_note:
+                    last_note = note
+                    if cache.get("ok"):
+                        log("天气预报已更新：%s（%d 天预报，%d 条生效预警）"
+                            % (cache.get("location") or w.get("city"),
+                               len(cache.get("daily") or []),
+                               len(cache.get("warnings") or [])))
+                    else:
+                        log("天气预报获取失败：%s" % (cache.get("error") or cache.get("state") or "未知原因"))
+            else:
+                last_note = ""
+            time.sleep(30)
+        except Exception as e:
+            log("天气线程异常（已忽略）：%s" % e)
+            time.sleep(60)
 
 
 # ---------------------------------------------------------------------------
@@ -1051,6 +1095,7 @@ def main():
     # 流量与功耗统计（后台线程，节拍与温控解耦）
     threading.Thread(target=_metrics_loop, name="metrics", daemon=True).start()
     threading.Thread(target=_notify_loop, name="notify", daemon=True).start()
+    threading.Thread(target=_weather_loop, name="weather", daemon=True).start()
 
     st = read_state()
     if st.get("current_speed") is None:

@@ -184,7 +184,7 @@ def resolve_fanctrl():
 
 # 打包时与 manifest 的 version 保持一致（发版时两处一起改）。
 # manifest 在真机上不一定随 target 落地，读不到就拿它顶上，页面永远有版本号。
-BUILD_VERSION = "1.9.4"
+BUILD_VERSION = "1.9.9"
 
 _VER_CACHE = {"ts": 0.0, "v": "", "src": ""}
 
@@ -310,6 +310,13 @@ def notify_mod():
     sys.path.insert(0, APPDIR)
     import notify
     return notify
+
+
+def weather_mod():
+    """延迟导入天气预报模块"""
+    sys.path.insert(0, APPDIR)
+    import weather
+    return weather
 
 
 def service_enabled():
@@ -554,6 +561,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send_csv(text, name)
                 except Exception as e:
                     return self._send_json(500, {"ok": False, "error": str(e)})
+            if p == "/api/weather":
+                # 天气：ok 恒为 True，有没有数据 / 为什么没有看 state 与 error。
+                # 解析失败的是我们这边，不该让前端把整块当「接口挂了」。
+                try:
+                    force = (qs.get("refresh") or [""])[0].lower() in ("1", "true", "yes")
+                    return self._send_json(200, weather_mod().api_status(read_config(), force=force))
+                except Exception as e:
+                    log("天气接口失败: %s" % e)
+                    return self._send_json(200, {
+                        "ok": True, "enabled": False, "configured": False,
+                        "state": "error", "error": str(e), "city": "",
+                        "location": "", "now": {}, "daily": [], "warnings": [],
+                        "hourly": [], "indices": [],
+                        "updated": 0, "age": -1, "stale": True,
+                    })
             if p == "/api/notify":
                 try:
                     nm = notify_mod()
@@ -567,6 +589,7 @@ class Handler(BaseHTTPRequestHandler):
                         "channels": c["channels"],
                         "schedule": c["schedule"],
                         "threshold": c["threshold"],
+                        "alert": c["alert"],
                         "last": res.get("last") or {},
                         "threshold_ts": res.get("threshold_ts"),
                         "recent_slots": res.get("slots") or [],
@@ -634,7 +657,7 @@ class Handler(BaseHTTPRequestHandler):
             # 老缓存页面不认识新增的配置段，整段都不会带。缺哪段就从磁盘上的现有
             # 配置补回来，否则用户点一次「保存曲线」就把统计 / 推送设置悄悄清空了。
             _old = read_config()
-            for _k in ("metrics", "notify"):
+            for _k in ("metrics", "notify", "weather"):
                 if _k not in cfg and isinstance(_old.get(_k), dict):
                     cfg[_k] = _old[_k]
             # 基础校验
@@ -722,6 +745,15 @@ class Handler(BaseHTTPRequestHandler):
                         "channels": nc["channels"],
                         "schedule": nc["schedule"],
                         "threshold": nc["threshold"],
+                        "alert": nc["alert"],
+                    }
+                # 天气预报 —— 同样统一走 weather 模块的规整函数
+                if isinstance(cfg.get("weather"), dict):
+                    wc = weather_mod().norm_conf(cfg)
+                    cfg["weather"] = {
+                        "enabled": wc["enabled"],
+                        "token": wc["token"],
+                        "city": wc["city"],
                     }
             except Exception as e:
                 return self._send_json(400, {"ok": False, "error": "参数错误: %s" % e})

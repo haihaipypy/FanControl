@@ -128,6 +128,31 @@
   td input.wide{width:100%;min-width:90px}
   .empty-row td{color:var(--tx3);font-size:12px;text-align:center;padding:26px 0}
 
+  /* 天气预报 */
+  .wx-now{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .wx-temp{font-size:30px;font-weight:500;letter-spacing:-.03em;line-height:1.05;
+           font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .wx-temp small{font-size:13px;color:var(--tx3);font-weight:400;margin-left:2px;letter-spacing:0}
+  .wx-text{font-size:15px;font-weight:600}
+  .wx-sub{font-size:11.5px;color:var(--tx3);margin-top:2px}
+  .wx-days{margin-top:12px}
+  .wx-day{display:grid;grid-template-columns:96px 1fr 88px 74px;gap:8px;align-items:center;
+          padding:6px 0;border-top:1px solid var(--line);font-size:12.5px}
+  .wx-day .d{color:var(--tx3);font-size:11.5px;font-variant-numeric:tabular-nums}
+  .wx-day .r{font-variant-numeric:tabular-nums;color:var(--tx2);text-align:right}
+  .wx-day .p{font-size:11px;color:var(--tx3);text-align:right}
+  .wx-warn{margin-bottom:12px}
+  .wx-warn-item{display:flex;gap:8px;align-items:flex-start;padding:6px 10px;
+                border-left:3px solid var(--amber);background:#fbf8f2;border-radius:0 3px 3px 0;
+                font-size:12px;line-height:1.6;margin-bottom:6px}
+  .wx-warn-item.red{border-left-color:var(--red);background:#faf2f1}
+  .wx-warn-item.orange{border-left-color:#c96a1e;background:#faf5ee}
+  .wx-warn-item.blue{border-left-color:var(--blue);background:#f2f6f9}
+  .wx-warn-item b{font-weight:600;flex:none}
+  .wx-warn-item span{color:var(--tx2)}
+  .wx-empty{font-size:12px;color:var(--tx3);padding:6px 0;line-height:1.7}
+  .wx-err{font-size:12px;color:var(--red);padding:0 0 8px;line-height:1.7}
+
   /* 日志 */
   .log{
     background:#1b1b19;color:#c9c8c1;border-radius:var(--r);padding:13px 15px;
@@ -210,6 +235,8 @@
     .push-row input[type=time]{grid-area:t}
     .push-row .chk{grid-area:c;gap:10px 16px}
     .push-row button{grid-area:d}
+    /* 窄屏收紧天气逐日行，别把「降水」列挤出卡片 */
+    .wx-day{grid-template-columns:84px 1fr 76px 60px;gap:6px}
   }
 
   /* 小节标题（表单里的分组，不用卡片再套一层） */
@@ -324,6 +351,54 @@
   .link .arw{margin-left:auto;color:var(--tx3);font-size:13px;flex:none}
   .about-line{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--tx3);margin-bottom:14px}
   .about-line b{color:var(--tx);font-weight:600}
+
+  /* 天气页（v1.9.9）：实况 + 7 天 + 24 小时趋势 + 生活指数 */
+  .card.hide{display:none}
+  .wx-more{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12px}
+  .wx-more a{color:var(--tx2);text-decoration:none}
+  .wx-more a:hover{color:var(--tx);text-decoration:underline}
+  .wx-mini-warn{display:inline-block;margin-top:8px;font-size:11.5px;line-height:1.6;color:var(--amber);
+                border-left:3px solid var(--amber);padding:4px 9px;background:#fbf8f2;border-radius:0 3px 3px 0}
+  .wx-mini-warn.red{color:var(--red);border-left-color:var(--red);background:#faf2f1}
+  .wx-mini-warn.orange{color:#a85a19;border-left-color:#c96a1e;background:#faf5ee}
+  .wx-mini-warn.blue{color:var(--blue);border-left-color:var(--blue);background:#f2f6f9}
+  .wx-hero{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+  .wx-hero-main{display:flex;align-items:center;gap:14px;min-width:176px}
+  .wx-hero-temp{font-size:46px;font-weight:500;line-height:1;letter-spacing:-.04em;
+                font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+  .wx-hero-temp small{font-size:15px;color:var(--tx3);font-weight:400;margin-left:2px;letter-spacing:0}
+  .wx-hero-text{font-size:17px;font-weight:600;line-height:1.35}
+  .wx-hero-loc{font-size:11.5px;color:var(--tx3);margin-top:3px}
+  .wx-meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;flex:1;min-width:300px}
+  .wx-meta .mi{padding:2px 14px;border-left:1px solid var(--line)}
+  .wx-meta .mi:first-child{border-left:none;padding-left:0}
+  .wx-meta .k{font-size:11px;color:var(--tx3);margin-bottom:3px}
+  .wx-meta .v{font-size:13.5px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.45}
+  .wx-days-all .wx-day{display:grid;grid-template-columns:96px 1fr 104px 88px 116px;gap:8px;align-items:center;
+    grid-template-areas:"d t r w s";padding:7px 0;border-top:1px solid var(--line);font-size:12.5px}
+  .wx-days-all .wx-day .d{grid-area:d}
+  .wx-days-all .wx-day .t{grid-area:t;font-weight:500}
+  .wx-days-all .wx-day .r{grid-area:r;text-align:right;color:var(--tx2);font-variant-numeric:tabular-nums}
+  .wx-days-all .wx-day .w{grid-area:w;text-align:right;font-size:11.5px;color:var(--tx2);font-variant-numeric:tabular-nums}
+  .wx-days-all .wx-day .s{grid-area:s;text-align:right;font-size:11px;color:var(--tx3);
+    font-family:var(--mono);letter-spacing:-.02em}
+  .wx-idx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:8px}
+  .wx-idx{border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;background:#fbfbf9}
+  .wx-idx .h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+  .wx-idx .n{font-size:11.5px;color:var(--tx3)}
+  .wx-idx .lv{font-size:12.5px;font-weight:600}
+  .wx-idx .tip{font-size:11.5px;color:var(--tx2);line-height:1.65}
+  .wx-chart{display:block;width:100%;height:auto}
+  .wx-now .wx-sub{font-size:12px;color:var(--tx2);margin-top:3px}
+  @media(max-width:760px){
+    .tabs{gap:16px}
+    .wx-hero{flex-direction:column;align-items:stretch;gap:14px}
+    .wx-hero-temp{font-size:40px}
+    .wx-meta{flex:none;grid-template-columns:repeat(2,minmax(0,1fr));row-gap:10px;min-width:0;width:100%}
+    .wx-meta .mi:nth-child(odd){border-left:none;padding-left:0}
+    .wx-meta .mi:nth-child(3),.wx-meta .mi:nth-child(4){border-top:1px solid var(--line);padding-top:9px}
+    .wx-days-all .wx-day{grid-template-columns:82px 1fr auto;grid-template-areas:"d t r" ". w s";row-gap:1px}
+  }
 </style>
 </head>
 <body class="booting">
@@ -388,6 +463,7 @@
 
   <nav class="tabs" id="tabs">
     <a href="#/overview" data-p="overview">概览</a>
+    <a href="#/weather" data-p="weather">天气</a>
     <a href="#/fan" data-p="fan">温控</a>
     <a href="#/stats" data-p="stats">功耗流量</a>
     <a href="#/schedule" data-p="schedule">定时</a>
@@ -462,6 +538,61 @@
           <span class="v" id="ovOn" style="font-size:15px">—</span>
           <span class="n" id="ovOnNote">主板 RTC 唤醒</span>
         </div>
+      </div>
+    </div>
+
+    <div class="card" id="wxCard">
+      <h2>天气 <span class="hint" id="wxMiniHint">—</span></h2>
+      <div id="wxMiniBody"><div class="wx-empty">加载中…</div></div>
+      <div class="wx-more"><a href="#/weather">查看天气预报与设置 →</a></div>
+    </div>
+  </section>
+
+  <!-- ==================== 天气 ==================== -->
+  <section class="page" data-page="weather">
+    <div class="card" id="wxNowCard">
+      <h2>当前天气 <span class="hint" id="wxHint">—</span></h2>
+      <div id="wxBody"><div class="wx-empty">加载中…</div></div>
+    </div>
+
+    <div class="card hide" id="wxDaysCard">
+      <h2>未来 7 天 <span class="hint" id="wxDaysHint"></span></h2>
+      <div class="wx-days-all" id="wxDays"></div>
+    </div>
+
+    <div class="card hide" id="wxHourCard">
+      <h2>未来 24 小时气温 <span class="hint" id="wxHourHint"></span></h2>
+      <div id="wxHourChart"></div>
+    </div>
+
+    <div class="card hide" id="wxIdxCard">
+      <h2>生活指数</h2>
+      <div class="wx-idx-grid" id="wxIdx"></div>
+    </div>
+
+    <div class="card" id="wxSetCard">
+      <h2>天气设置</h2>
+      <div class="set-grid" style="align-items:end">
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx2);padding-bottom:8px">
+          <input type="checkbox" id="wxEnabled" style="width:16px;height:16px;flex:none;margin:0">
+          <span>启用天气预报</span>
+        </label>
+        <label>城市<input type="text" id="wxCity" placeholder="北京 / 江苏南通"></label>
+        <label style="grid-column:span 2">晴川观象 Token
+          <input type="text" id="wxToken" placeholder="qc_live_...">
+        </label>
+      </div>
+      <p style="font-size:11px;color:var(--tx3);margin-top:10px;line-height:1.8">
+        免费申请 Token：
+        <a href="https://meteo.weishenai.cn/#api-ai" target="_blank" rel="noopener"
+           style="color:var(--blue);text-decoration:none">meteo.weishenai.cn</a>
+        —— 邮箱注册后自动发放（<span style="font-family:var(--mono);letter-spacing:-.01em">qc_live_...</span>）。
+        城市填到市或区县即可（「江苏南通」「朝阳区」）。数据每 10 分钟自动更新一次。
+      </p>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
+        <button class="sm primary" id="wxSave">保存并获取</button>
+        <button class="sm" id="wxRefresh">立即刷新</button>
+        <span id="wxMsg" style="font-size:11px;color:var(--tx3)"></span>
       </div>
     </div>
   </section>
@@ -822,12 +953,24 @@
             <span>转速达到阈值时推送</span>
           </label>
           <label>阈值（%）<input type="number" id="pushThrSpeed" min="1" max="100" step="1"></label>
+          <label>持续（分钟）<input type="number" id="pushThrHold" min="1" max="120" step="1"></label>
           <label>冷却（分钟）<input type="number" id="pushThrCool" min="1" max="1440" step="1"></label>
         </div>
         <p style="font-size:11px;color:var(--tx3);margin-top:12px;line-height:1.8">
-          <b>开机全速那一次不算</b> —— 那一段本来就是故意拉满的，报了只是噪音。冷却期内不重复发，
-          免得转速在阈值上下抖动时反复轰炸。
+          <b>要连续满「持续」分钟才发</b> —— 中途哪怕有一轮掉到阈值以下，计时就从头开始，拷个文件把风扇顶上去不会算数。
+          <b>开机全速那一次不算</b> —— 那一段本来就是故意拉满的，报了只是噪音。冷却期内不重复发。
         </p>
+      </details>
+
+      <details>
+        <summary>天气预警</summary>
+        <div class="switch-row" style="border-bottom:none;padding-bottom:0">
+          <div class="info">
+            <span class="t">有生效气象预警时推送</span>
+            <span class="d">城市与 Token 取「概览 → 天气预报」里的设置；同一条预警只推一次，级别 红 &gt; 橙 &gt; 黄 &gt; 蓝</span>
+          </div>
+          <label class="sw"><input type="checkbox" id="pushAlertOn"><span class="track"></span></label>
+        </div>
       </details>
 
       <div style="display:flex;gap:8px;margin-top:16px;align-items:center;flex-wrap:wrap">
@@ -852,6 +995,12 @@
 ⏰ 开关机计划
 　　开机　11-17 07:30
 　　关机　11-16 22:00
+────────────────
+🌤 天气预报
+　　实况　晴 8°C
+　　今天　晴 3~12°C
+　　明天　多云 5~14°C
+　　后天　小雨 6~10°C
 ────────────────
 🕘 12:00 自动汇总</div>
     </div>
@@ -946,7 +1095,7 @@
   /* ---------------- 页签路由 ----------------
      用 hash 而不是 history API：桌面端是 iframe 内嵌，改 path 会让刷新 404；
      hash 既能刷新保持当前页，也不打扰后端路由。 */
-  var PAGES = ["overview", "fan", "stats", "schedule", "notify", "system"];
+  var PAGES = ["overview", "weather", "fan", "stats", "schedule", "notify", "system"];
   // 老的 #/power、#/traffic 收藏夹还在，落到合并后的统计页，不要掉回概览
   var PAGE_ALIAS = { power: "stats", traffic: "stats" };
 
@@ -971,6 +1120,7 @@
     else if(name === "schedule") loadPower();
     else if(name === "notify") loadNotify();
     else if(name === "system") loadLog();
+    else if(name === "overview" || name === "weather") loadWeather();
     if(!opts || !opts.noScroll) window.scrollTo(0, 0);
   }
 
@@ -1308,6 +1458,13 @@
     $("cfgContainers").checked = mt.containers === undefined ? true : !!mt.containers;
     renderPeriods(mp.price_periods || []);
 
+    // 天气预报
+    var ww = cfg.weather || {};
+    $("wxEnabled").checked = !!ww.enabled;
+    $("wxCity").value = ww.city || "";
+    $("wxToken").value = ww.token || "";
+    if(!(ww.enabled && ww.token && ww.city)){ $("wxCfg").open = true; }
+
     // 消息推送
     var nn = cfg.notify || {};
     var nt = nn.threshold || {};
@@ -1317,8 +1474,10 @@
     renderPushChannels(nn.channels || []);
     renderPushSlots(nn.schedule || []);
     $("pushThrOn").checked = !!nt.enabled;
-    $("pushThrSpeed").value = nt.speed === undefined ? 80 : nt.speed;
+    $("pushThrSpeed").value = nt.speed === undefined ? 100 : nt.speed;
+    $("pushThrHold").value = nt.hold_min === undefined ? 5 : nt.hold_min;
     $("pushThrCool").value = nt.cooldown_min === undefined ? 30 : nt.cooldown_min;
+    $("pushAlertOn").checked = !!(nn.alert && nn.alert.enabled);
   }
 
   function syncBoostUI(){
@@ -2008,9 +2167,10 @@
         '<label><input type="checkbox" data-k="power">功耗</label>' +
         '<label><input type="checkbox" data-k="traffic">流量</label>' +
         '<label><input type="checkbox" data-k="plan">开关机计划</label>' +
+        '<label><input type="checkbox" data-k="weather">天气</label>' +
       "</div>" +
       '<button class="sm danger del">删</button>';
-    ["power", "traffic", "plan"].forEach(function(k){
+    ["power", "traffic", "plan", "weather"].forEach(function(k){
       row.querySelector('[data-k="' + k + '"]').checked =
         item ? !!item[k] : (k === "power");
     });
@@ -2031,10 +2191,10 @@
       var t = row.querySelector('input[type="time"]').value;
       if(!/^\d{2}:\d{2}$/.test(t)) return;
       var o = { time: t };
-      ["power", "traffic", "plan"].forEach(function(k){
+      ["power", "traffic", "plan", "weather"].forEach(function(k){
         o[k] = row.querySelector('[data-k="' + k + '"]').checked;
       });
-      if(o.power || o.traffic || o.plan) out.push(o);
+      if(o.power || o.traffic || o.plan || o.weather) out.push(o);
     });
     return out;
   }
@@ -2051,7 +2211,8 @@
     var last = d.last || {};
     if(last.ts){
       $("pushLast").textContent = "上次推送 " + fmtTs(last.ts)
-        + " · " + (last.kind === "threshold" ? "转速告警" : "定时汇总")
+        + " · " + (last.kind === "threshold" ? "转速告警"
+                  : last.kind === "alert" ? "天气预警" : "定时汇总")
         + (last.ok ? " · 成功" : " · 失败：" + (last.error || "未知原因"));
       $("pushLast").style.color = last.ok ? "var(--tx3)" : "var(--red)";
     } else {
@@ -2070,9 +2231,11 @@
       schedule: collectPushSlots(),
       threshold: {
         enabled: $("pushThrOn").checked,
-        speed: parseInt($("pushThrSpeed").value, 10) || 80,
+        speed: parseInt($("pushThrSpeed").value, 10) || 100,
+        hold_min: parseInt($("pushThrHold").value, 10) || 5,
         cooldown_min: parseInt($("pushThrCool").value, 10) || 30
-      }
+      },
+      alert: { enabled: $("pushAlertOn").checked }
     };
     return cfg;
   }
@@ -2109,6 +2272,307 @@
     }).then(function(){ btn.disabled = false; });
   };
 
+  /* ---------------- 天气预报（晴川观象） ---------------- */
+  var WX_WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+
+  function escHtml(s){
+    return String(s === null || s === undefined ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function wxLvClass(lv){
+    lv = String(lv || "");
+    if(lv.indexOf("红") >= 0) return "red";
+    if(lv.indexOf("橙") >= 0) return "orange";
+    if(lv.indexOf("蓝") >= 0) return "blue";
+    return "";
+  }
+
+  function wxDayName(dateStr, i){
+    if(i === 0) return "今天";
+    if(i === 1) return "明天";
+    if(i === 2) return "后天";
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr || "");
+    if(m) return WX_WEEK[new Date(+m[1], +m[2] - 1, +m[3]).getDay()];
+    return "";
+  }
+
+  function wxAgo(ts){
+    if(!ts) return "";
+    var d = new Date(ts * 1000), mins = Math.max(0, Math.round((Date.now() - d.getTime()) / 60000));
+    if(mins < 1) return "刚刚";
+    if(mins < 60) return mins + " 分钟前";
+    if(mins < 1440) return Math.round(mins / 60) + " 小时前";
+    return (d.getMonth() + 1) + "-" + d.getDate() + " "
+      + ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+
+  function wxFmtHm(s){
+    var m = /(\d{1,2}):(\d{2})/.exec(String(s || ""));
+    if(!m) return "";
+    return ("0" + m[1]).slice(-2) + ":" + m[2];
+  }
+
+  function wxDayLab(dateStr, i){
+    return [wxDayName(dateStr, i), String(dateStr || "").slice(5, 10)].filter(Boolean).join(" ");
+  }
+
+  function renderWxMini(d){
+    var hint = $("wxMiniHint"), body = $("wxMiniBody");
+    if(!hint || !body) return;
+    if(!d || !d.enabled){
+      hint.textContent = "未启用";
+      body.innerHTML = '<div class="wx-empty">在「天气」页启用并填好 Token 与城市，这里会显示当前天气与今日气温。</div>';
+      return;
+    }
+    if(!d.configured){
+      hint.textContent = "待配置";
+      body.innerHTML = '<div class="wx-empty">' + escHtml(d.error || "还没填 Token 或城市") + "</div>";
+      return;
+    }
+    var now = d.now || {}, days = d.daily || [], warns = d.warnings || [];
+    var err = d.error && d.state && d.state !== "ok";
+    var html = "";
+    if(now.text || (now.temp !== null && now.temp !== undefined)){
+      var sub = [];
+      if(days[0] && days[0].temp_min !== null && days[0].temp_min !== undefined
+          && days[0].temp_max !== null && days[0].temp_max !== undefined)
+        sub.push("今日 " + Math.round(days[0].temp_min) + "~" + Math.round(days[0].temp_max) + "°C");
+      if(now.feels_like !== null && now.feels_like !== undefined) sub.push("体感 " + Math.round(now.feels_like) + "°C");
+      html += '<div class="wx-now"><div class="wx-temp">'
+        + (now.temp === null || now.temp === undefined ? "—" : Math.round(now.temp))
+        + '<small>°C</small></div><div><div class="wx-text">' + escHtml(now.text || "—")
+        + '</div><div class="wx-sub">' + escHtml(sub.join(" · ")) + "</div></div></div>";
+    }
+    if(warns.length){
+      html += '<div class="wx-mini-warn ' + wxLvClass(warns[0].level) + '">'
+        + escHtml(warns[0].level || "预警") + " · " + escHtml(warns[0].title || warns[0].type || "气象预警")
+        + (warns.length > 1 ? "（共 " + warns.length + " 条）" : "") + "</div>";
+    }
+    if(!html) html = '<div class="wx-empty">暂无天气数据</div>';
+    if(err) html += '<div class="wx-err" style="margin-top:8px">更新失败'
+      + (d.updated ? "（下面是上次数据）" : "") + "：" + escHtml(d.error) + "</div>";
+    body.innerHTML = html;
+    var parts = [];
+    if(d.location) parts.push(d.location);
+    if(d.updated) parts.push(wxAgo(d.updated) + "更新");
+    if(d.stale) parts.push("数据已过期");
+    hint.textContent = parts.join(" · ") || "—";
+  }
+
+  function renderWxHourChart(hours){
+    var box = $("wxHourChart");
+    if(!box || !hours || hours.length < 2) return;
+    var W = Math.max(300, Math.round(box.clientWidth || 600)), H = 162;
+    var padL = 38, padR = 14, padT = 20, padB = 24;
+    var vals = hours.map(function(h){ return +h.v; });
+    var vmin = Math.min.apply(null, vals), vmax = Math.max.apply(null, vals);
+    if(vmax - vmin < 1){ vmax += 1; vmin -= 1; }
+    var span = vmax - vmin, n = hours.length;
+    var innerW = W - padL - padR, innerH = H - padT - padB;
+    function px(i){ return padL + innerW * i / (n - 1); }
+    function py(v){ return padT + innerH * (1 - (v - vmin) / span); }
+    var pts = hours.map(function(h, i){ return px(i).toFixed(1) + "," + py(+h.v).toFixed(1); }).join(" ");
+    var svg = '<svg class="wx-chart" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + " " + H
+      + '" role="img" aria-label="未来 24 小时气温趋势">';
+    [vmax, (vmax + vmin) / 2, vmin].forEach(function(gv, gi){
+      var gy = py(gv).toFixed(1);
+      svg += '<line x1="' + padL + '" y1="' + gy + '" x2="' + (W - padR) + '" y2="' + gy
+        + '" stroke="var(--line)" stroke-width="1"' + (gi === 1 ? ' stroke-dasharray="3 3"' : "") + "/>";
+      svg += '<text x="' + (padL - 6) + '" y="' + (+gy + 3.5).toFixed(1)
+        + '" text-anchor="end" font-size="10" fill="var(--tx3)" style="font-variant-numeric:tabular-nums">'
+        + Math.round(gv) + "°</text>";
+    });
+    svg += '<polygon points="' + padL + "," + (H - padB) + " " + pts + " " + (W - padR) + "," + (H - padB)
+      + '" fill="var(--accent)" fill-opacity="0.05"/>';
+    svg += '<polyline points="' + pts
+      + '" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>';
+    var imax = 0, imin = 0, i;
+    for(i = 1; i < n; i++){
+      if(+hours[i].v > +hours[imax].v) imax = i;
+      if(+hours[i].v < +hours[imin].v) imin = i;
+    }
+    for(i = 0; i < n; i++){
+      var r = (i === 0 || i === n - 1 || i === imax || i === imin) ? 2.6 : 1.5;
+      svg += '<circle cx="' + px(i).toFixed(1) + '" cy="' + py(+hours[i].v).toFixed(1) + '" r="' + r
+        + '" fill="var(--card)" stroke="var(--accent)" stroke-width="1.4"/>';
+    }
+    var ticks = [0];
+    for(i = 6; i < n - 1; i += 6) ticks.push(i);
+    if(ticks[ticks.length - 1] !== n - 1) ticks.push(n - 1);
+    ticks.forEach(function(idx){
+      var m = /T(\d{2}):/.exec(String(hours[idx].t || ""));
+      var lab = (idx === 0) ? "现在" : (m ? m[1] + ":00" : String(hours[idx].t || "").slice(11, 16));
+      var anchor = idx === 0 ? "start" : (idx === n - 1 ? "end" : "middle");
+      svg += '<text x="' + px(idx).toFixed(1) + '" y="' + (H - 7) + '" text-anchor="' + anchor
+        + '" font-size="10" fill="var(--tx3)">' + escHtml(lab) + "</text>";
+    });
+    svg += "</svg>";
+    box.innerHTML = svg;
+  }
+
+  function renderWeather(d){
+    if(!d) return;
+    state.weather = d;
+    renderWxMini(d);
+    var hint = $("wxHint"), body = $("wxBody");
+    var daysCard = $("wxDaysCard"), hourCard = $("wxHourCard"), idxCard = $("wxIdxCard");
+    function hideSections(){
+      daysCard.classList.add("hide"); hourCard.classList.add("hide"); idxCard.classList.add("hide");
+    }
+    if(!d.enabled){
+      hint.textContent = "未启用";
+      body.innerHTML = '<div class="wx-empty">在下方「天气设置」里启用并填入 Token 与城市，'
+        + '这里会显示实况、未来 7 天、24 小时气温趋势与生活指数。</div>';
+      hideSections();
+      return;
+    }
+    if(!d.configured){
+      hint.textContent = "待配置";
+      body.innerHTML = '<div class="wx-empty">' + escHtml(d.error || "还没填 Token 或城市") + "</div>";
+      hideSections();
+      return;
+    }
+    var html = "", now = d.now || {}, days = d.daily || [], warns = d.warnings || [];
+    if(d.error && d.state && d.state !== "ok"){
+      html += '<div class="wx-err">'
+        + (d.updated ? "更新失败（下面是上次数据）：" : "更新失败：")
+        + escHtml(d.error) + "</div>";
+    }
+    if(warns.length){
+      html += '<div class="wx-warn">';
+      warns.slice(0, 6).forEach(function(w){
+        html += '<div class="wx-warn-item ' + wxLvClass(w.level) + '"><b>' + escHtml(w.level || "预警")
+          + '</b><span>' + escHtml(w.title || w.type || "气象预警") + "</span></div>";
+      });
+      if(warns.length > 6) html += '<div class="wx-empty">另有 ' + (warns.length - 6) + " 条预警</div>";
+      html += "</div>";
+    }
+    if(now.text || (now.temp !== null && now.temp !== undefined)){
+      var wind = [now.wind_dir, now.wind_scale].filter(Boolean).join(" ");
+      var pc = [];
+      if(now.pressure !== null && now.pressure !== undefined) pc.push(Math.round(now.pressure) + " hPa");
+      if(now.cloud !== null && now.cloud !== undefined) pc.push("云 " + Math.round(now.cloud) + "%");
+      var meta = [
+        ["体感温度", (now.feels_like !== null && now.feels_like !== undefined) ? Math.round(now.feels_like) + "°C" : "—"],
+        ["风向风力", wind || "—"],
+        ["相对湿度", (now.humidity !== null && now.humidity !== undefined) ? Math.round(now.humidity) + "%" : "—"],
+        ["气压 / 云量", pc.join(" · ") || "—"]
+      ];
+      html += '<div class="wx-hero"><div class="wx-hero-main"><div class="wx-hero-temp">'
+        + (now.temp === null || now.temp === undefined ? "—" : Math.round(now.temp))
+        + '<small>°C</small></div><div><div class="wx-hero-text">' + escHtml(now.text || "—")
+        + '</div><div class="wx-hero-loc">' + escHtml(d.location || d.city || "") + "</div></div></div>"
+        + '<div class="wx-meta">'
+        + meta.map(function(m){
+            return '<div class="mi"><div class="k">' + escHtml(m[0]) + '</div><div class="v">' + escHtml(m[1]) + "</div></div>";
+          }).join("")
+        + "</div></div>";
+    }
+    if(!html) html = '<div class="wx-empty">暂无天气数据</div>';
+    body.innerHTML = html;
+
+    if(days.length){
+      var dh = "";
+      days.forEach(function(day, i){
+        var lo = day.temp_min, hi = day.temp_max;
+        var rng = (lo === null || lo === undefined || hi === null || hi === undefined) ? "—"
+          : (Math.round(lo) + "~" + Math.round(hi) + "°C");
+        var wd = [day.wind_dir, day.wind_scale].filter(Boolean).join(" ");
+        var sr = wxFmtHm(day.sunrise), ss = wxFmtHm(day.sunset);
+        dh += '<div class="wx-day"><span class="d">' + escHtml(wxDayLab(day.date, i))
+          + '</span><span class="t">' + escHtml(day.text || "—")
+          + '</span><span class="r">' + rng + '</span><span class="w">' + escHtml(wd || "—")
+          + '</span><span class="s">' + escHtml(sr && ss ? (sr + "–" + ss) : "") + "</span></div>";
+      });
+      $("wxDays").innerHTML = dh;
+      var dp = [];
+      if(d.location) dp.push(d.location);
+      var rainDays = days.filter(function(x){ return (x.precipitation || 0) >= 0.5; }).length;
+      if(rainDays) dp.push(rainDays + " 天有降水");
+      $("wxDaysHint").textContent = dp.join(" · ");
+      daysCard.classList.remove("hide");
+    } else daysCard.classList.add("hide");
+
+    if(d.hourly && d.hourly.length >= 2){
+      $("wxHourHint").textContent = (d.hourly.length + " 个整点 · 单位 °C");
+      hourCard.classList.remove("hide");
+      renderWxHourChart(d.hourly);
+    } else hourCard.classList.add("hide");
+
+    if(d.indices && d.indices.length){
+      $("wxIdx").innerHTML = d.indices.map(function(it){
+        return '<div class="wx-idx"><div class="h"><span class="n">' + escHtml(it.name || "")
+          + '</span><span class="lv">' + escHtml(it.level || "") + "</span></div>"
+          + '<div class="tip">' + escHtml(it.tip || "") + "</div></div>";
+      }).join("");
+      idxCard.classList.remove("hide");
+    } else idxCard.classList.add("hide");
+
+    var parts = [];
+    if(d.location) parts.push(d.location);
+    if(d.updated) parts.push(wxAgo(d.updated) + "更新");
+    if(d.source === "forecast") parts.push("模式预报（临时降级）");
+    if(d.stale) parts.push("数据已过期");
+    hint.textContent = parts.join(" · ") || "—";
+  }
+
+  var _wxResizeT = null;
+  window.addEventListener("resize", function(){
+    clearTimeout(_wxResizeT);
+    _wxResizeT = setTimeout(function(){
+      if(state.page === "weather" && state.weather && state.weather.hourly
+          && state.weather.hourly.length >= 2) renderWxHourChart(state.weather.hourly);
+    }, 150);
+  });
+
+  function loadWeather(force){
+    return api("/api/weather" + (force ? "?refresh=1" : "")).then(function(d){
+      renderWeather(d);
+      return d;
+    }).catch(function(e){
+      $("wxHint").textContent = "读取失败";
+      $("wxBody").innerHTML = '<div class="wx-empty">' + escHtml(e.message) + "</div>";
+      if($("wxMiniHint")){
+        $("wxMiniHint").textContent = "读取失败";
+        $("wxMiniBody").innerHTML = '<div class="wx-empty">' + escHtml(e.message) + "</div>";
+      }
+      return null;
+    });
+  }
+
+  $("wxSave").onclick = function(){
+    var cfg = Object.assign({}, state.config);
+    cfg.weather = {
+      enabled: $("wxEnabled").checked,
+      token: $("wxToken").value.trim(),
+      city: $("wxCity").value.trim()
+    };
+    $("wxMsg").textContent = "保存中…";
+    pushConfig(cfg).then(function(){
+      $("wxMsg").textContent = "已保存，拉取中…";
+      return loadWeather(true);
+    }).then(function(d){
+      if(!d){ $("wxMsg").textContent = "拉取失败"; return; }
+      $("wxMsg").textContent = d.state === "ok"
+        ? ("已获取：" + (d.location || d.city)) : (d.error || "已保存");
+      if(d.state === "ok") toast("天气预报已更新", "ok");
+    }).catch(function(e){
+      $("wxMsg").textContent = "失败：" + e.message;
+      toast(e.message, "err");
+    });
+  };
+
+  $("wxRefresh").onclick = function(){
+    $("wxMsg").textContent = "请求中…";
+    loadWeather(true).then(function(d){
+      if(!d){ $("wxMsg").textContent = "拉取失败"; return; }
+      $("wxMsg").textContent = d.state === "ok"
+        ? ("已刷新：" + (d.location || d.city)) : (d.error || "已刷新");
+    });
+  };
+
   /* ---------------- 启动 ---------------- */
   function boot(){
     showPage(currentPage(), { noScroll: true });
@@ -2120,6 +2584,7 @@
     loadEnergy();       // 概览要今日用电
     loadTraffic();      // 概览要今日流量
     loadNotify();
+    loadWeather();
 
     if(state.statusTimer) clearInterval(state.statusTimer);
     state.statusTimer = setInterval(loadStatus, 3000);
@@ -2141,6 +2606,12 @@
     state.energyTimer = setInterval(function(){
       if(state.page === "overview" || state.page === "stats"){ loadEnergy(); loadTraffic(); }
     }, 10000);
+
+    // 天气缓存由守护进程每 10 分钟更新，页面每分钟读一次缓存文件就够（不触网）
+    if(state.wxTimer) clearInterval(state.wxTimer);
+    state.wxTimer = setInterval(function(){
+      if((state.page === "overview" || state.page === "weather") && !document.hidden) loadWeather();
+    }, 60000);
   }
 
   paintRange($("speedRange"));
