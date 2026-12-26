@@ -184,7 +184,7 @@ def resolve_fanctrl():
 
 # 打包时与 manifest 的 version 保持一致（发版时两处一起改）。
 # manifest 在真机上不一定随 target 落地，读不到就拿它顶上，页面永远有版本号。
-BUILD_VERSION = "1.9.9"
+BUILD_VERSION = "2.0.1"
 
 _VER_CACHE = {"ts": 0.0, "v": "", "src": ""}
 
@@ -590,6 +590,8 @@ class Handler(BaseHTTPRequestHandler):
                         "schedule": c["schedule"],
                         "threshold": c["threshold"],
                         "alert": c["alert"],
+                        "webhook": c["webhook"],
+                        "webhook_configured": bool(c["webhook"]["enabled"] and c["webhook"]["url"]),
                         "last": res.get("last") or {},
                         "threshold_ts": res.get("threshold_ts"),
                         "recent_slots": res.get("slots") or [],
@@ -746,6 +748,7 @@ class Handler(BaseHTTPRequestHandler):
                         "schedule": nc["schedule"],
                         "threshold": nc["threshold"],
                         "alert": nc["alert"],
+                        "webhook": nc["webhook"],
                     }
                 # 天气预报 —— 同样统一走 weather 模块的规整函数
                 if isinstance(cfg.get("weather"), dict):
@@ -823,12 +826,11 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 nm = notify_mod()
                 # 允许带未保存的地址 / 令牌先试一次：填完立刻验证，不用先存再试
-                ov = {}
-                for k in ("base_url", "token", "channels"):
-                    if k in body:
-                        ov[k] = body.get(k)
-                r = nm.test(read_config(), ov)
-                log("推送测试：%s%s" % ("成功" if r.get("ok") else "失败",
+                mode = str(body.get("mode") or "autodocker")
+                keys = ("url", "type", "secret") if mode == "webhook" else ("base_url", "token", "channels")
+                ov = {k: body[k] for k in keys if k in body}
+                r = nm.test(read_config(), ov, mode=mode)
+                log("推送测试(%s)：%s%s" % (mode, "成功" if r.get("ok") else "失败",
                                        "" if r.get("ok") else " —— %s" % r.get("error")))
                 return self._send_json(200 if r.get("ok") else 502, {
                     "ok": bool(r.get("ok")),

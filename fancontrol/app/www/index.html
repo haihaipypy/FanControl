@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>风扇温控</title>
+<title>G2飞牛助手</title>
 <style>
   :root{
     /* 中性暖灰 + 墨黑。不用饱和蓝做强调 —— 彩色按钮/彩色淡底是模板感最重的来源 */
@@ -286,8 +286,8 @@
   .toast.err{background:var(--red)}
   .toast.ok{background:var(--green)}
 
-  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+  .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  @media(max-width:760px){.grid2{grid-template-columns:minmax(0,1fr)}#whCard .set-grid{grid-template-columns:1fr}}
   .foot{text-align:center;font-size:11px;color:var(--tx3);margin-top:8px}
 
   /* 推送文案预览：按手机气泡的宽度收窄，这样能直接看出哪一行会被折掉。
@@ -410,7 +410,7 @@
         <path d="M12 3v6"/><circle cx="12" cy="15" r="4"/><path d="M9.5 15h5"/>
       </svg>
     </div>
-    <h3>风扇温控</h3>
+    <h3>G2飞牛助手</h3>
     <p>请输入访问密码</p>
     <input type="password" id="pw" placeholder="密码" autocomplete="current-password">
     <div class="err" id="loginErr"></div>
@@ -450,7 +450,7 @@
     <div class="brand">
       <div class="dot off" id="statusDot"></div>
       <div>
-        <h1>风扇温控</h1>
+        <h1>G2飞牛助手</h1>
         <div class="sub" id="statusText">正在连接…</div>
       </div>
     </div>
@@ -898,45 +898,84 @@
 
   <!-- ==================== 推送 ==================== -->
   <section class="page" data-page="notify">
-    <div class="card" id="pushCard">
-      <h2>消息推送 <span class="hint" id="pushHint">—</span></h2>
+    <div class="grid2">
+      <div class="card" id="pushCard">
+        <h2>AutoDocker 推送 <span class="hint" id="pushHint">—</span></h2>
 
-      <a class="link" href="https://github.com/haihaipypy/autodocker" target="_blank" rel="noopener" style="margin-bottom:14px">
-        <span class="ic">AD</span>
-        <span class="tx">
-          <b>AutoDocker · 对接的另一半</b>
-          <span>地址与令牌在它的「设置 → 消息推送接口」里生成</span>
-        </span>
-        <span class="arw">↗</span>
-      </a>
+        <a class="link" href="https://github.com/haihaipypy/autodocker" target="_blank" rel="noopener" style="margin-bottom:14px">
+          <span class="ic">AD</span>
+          <span class="tx">
+            <b>AutoDocker · 对接的另一半</b>
+            <span>地址与令牌在它的「设置 → 消息推送接口」里生成</span>
+          </span>
+          <span class="arw">↗</span>
+        </a>
 
-      <div style="margin-bottom:12px">
-        <label class="chip"><input type="checkbox" id="pushEnabled"><span>启用消息推送</span></label>
-      </div>
+        <label class="chip"><input type="checkbox" id="pushEnabled"><span>启用 AutoDocker 推送</span></label>
 
-      <div class="set-grid" style="margin-top:14px">
-        <label style="grid-column:span 2">AutoDocker 地址
-          <input type="text" id="pushBase" placeholder="http://192.168.2.10:8080">
-        </label>
-        <label>推送令牌
-          <input type="text" id="pushToken" placeholder="在 AutoDocker 设置页生成">
-        </label>
-      </div>
-
-      <div style="margin-top:16px">
-        <div class="sect-row">
-          <span class="sect">推送渠道</span>
-          <span class="sect-note">不勾选则交给 AutoDocker 广播给所有已就绪渠道</span>
+        <div class="set-grid" style="grid-template-columns:1fr">
+          <label>AutoDocker 地址
+            <input type="text" id="pushBase" placeholder="http://192.168.2.10:8080">
+          </label>
+          <label>推送令牌
+            <input type="text" id="pushToken" placeholder="在 AutoDocker 设置页生成">
+          </label>
         </div>
-        <div class="chips" id="pushChannels"></div>
+
+        <div style="margin-top:16px">
+          <div class="sect-row"><span class="sect">推送渠道</span></div>
+          <div class="chips" id="pushChannels"></div>
+        </div>
+
+        <div style="display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap">
+          <button class="sm" id="pushTest">发送测试</button>
+          <span style="font-size:11px;color:var(--tx3)" id="pushTestMsg"></span>
+        </div>
       </div>
 
-      <div style="display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap">
-        <button class="sm" id="pushTest">发送测试</button>
-        <span style="font-size:11px;color:var(--tx3)" id="pushTestMsg"></span>
-      </div>
+      <div class="card" id="whCard">
+        <h2>Webhook 推送 <span class="hint" id="whHint">—</span></h2>
 
-      <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)">
+        <label class="chip"><input type="checkbox" id="whEnabled"><span>启用 Webhook 推送</span></label>
+
+        <div class="set-grid" style="grid-template-columns:1fr 1fr">
+          <label style="grid-column:span 2">Webhook 地址
+            <input type="text" id="whUrl" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+          </label>
+          <label>推送格式
+            <select id="whType">
+              <option value="feishu">飞书自定义机器人</option>
+              <option value="dingtalk">钉钉自定义机器人</option>
+              <option value="wecom">企业微信机器人</option>
+              <option value="json">通用 JSON</option>
+              <option value="text">纯文本</option>
+            </select>
+          </label>
+          <label>签名密钥（可选）
+            <input type="text" id="whSecret" placeholder="飞书 / 钉钉加签用">
+          </label>
+        </div>
+
+        <p style="font-size:11px;color:var(--tx3);margin-top:12px;line-height:1.8">
+          群设置 → 群机器人 → 添加自定义机器人，复制地址即可；飞书 / 钉钉开了加签就填密钥。
+        </p>
+        <details>
+          <summary>格式说明</summary>
+          <p style="font-size:11px;color:var(--tx3);margin-top:10px;line-height:1.8">
+            通用 JSON 会 POST <b>{"title", "text", "content", "body", "timestamp"}</b>；纯文本直接 POST 标题与正文，适合 ntfy 一类自建接口。飞书 / 钉钉 / 企微的业务错误码也会读出来显示。
+          </p>
+        </details>
+
+        <div style="display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap">
+          <button class="sm" id="whTest">发送测试</button>
+          <span style="font-size:11px;color:var(--tx3)" id="whTestMsg"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>共用推送设置 <span class="hint">两路都按这里的规则触发</span></h2>
+      <div style="margin-top:14px">
         <div class="sect-row">
           <span class="sect">定时推送</span>
           <span class="sect-note">同一分钟只发一次，重启不补发</span>
@@ -945,7 +984,7 @@
         <button class="sm" id="pushAddSlot" style="margin-top:10px">+ 添加时间点</button>
       </div>
 
-      <details>
+      <details style="margin-top:16px">
         <summary>风扇转速告警</summary>
         <div class="set-grid" style="align-items:end">
           <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--tx2);padding-bottom:8px">
@@ -962,7 +1001,7 @@
         </p>
       </details>
 
-      <details>
+      <details style="margin-top:10px">
         <summary>天气预警</summary>
         <div class="switch-row" style="border-bottom:none;padding-bottom:0">
           <div class="info">
@@ -981,7 +1020,7 @@
 
     <div class="card">
       <h2>推过来长什么样</h2>
-      <div class="msg-demo">📊 FanControl 日报 · 11-15
+      <div class="msg-demo">📊 G2飞牛助手 日报 · 11-15
 ⚡ 功耗
 　　电量　0.487 kWh
 　　电费　¥0.26
@@ -1077,7 +1116,7 @@
     </div>
   </section>
 
-  <div class="foot">风扇温控 · 飞牛 fnOS 应用 · by 无辣</div>
+  <div class="foot">G2飞牛助手 · 飞牛 fnOS 应用 · by 无辣</div>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -1478,6 +1517,11 @@
     $("pushThrHold").value = nt.hold_min === undefined ? 5 : nt.hold_min;
     $("pushThrCool").value = nt.cooldown_min === undefined ? 30 : nt.cooldown_min;
     $("pushAlertOn").checked = !!(nn.alert && nn.alert.enabled);
+    var wh = nn.webhook || {};
+    $("whEnabled").checked = !!wh.enabled;
+    $("whType").value = wh.type || "feishu";
+    $("whUrl").value = wh.url || "";
+    $("whSecret").value = wh.secret || "";
   }
 
   function syncBoostUI(){
@@ -2208,6 +2252,10 @@
   function renderNotify(d){
     if(!d) return;
     $("pushHint").textContent = d.enabled ? (d.configured ? "已配置" : "待填地址与令牌") : "已关闭";
+    var w = d.webhook || {};
+    $("whHint").textContent = w.enabled
+      ? ((d.webhook_configured ? "已配置" : "待填地址") + " · " + (w.type || "feishu"))
+      : "已关闭";
     var last = d.last || {};
     if(last.ts){
       $("pushLast").textContent = "上次推送 " + fmtTs(last.ts)
@@ -2235,7 +2283,13 @@
         hold_min: parseInt($("pushThrHold").value, 10) || 5,
         cooldown_min: parseInt($("pushThrCool").value, 10) || 30
       },
-      alert: { enabled: $("pushAlertOn").checked }
+      alert: { enabled: $("pushAlertOn").checked },
+      webhook: {
+        enabled: $("whEnabled").checked,
+        type: $("whType").value,
+        url: $("whUrl").value.trim(),
+        secret: $("whSecret").value.trim()
+      }
     };
     return cfg;
   }
@@ -2256,6 +2310,7 @@
     btn.disabled = true;
     $("pushTestMsg").textContent = "发送中…";
     api("/api/notify/test", { method: "POST", body: {
+      mode: "autodocker",
       base_url: $("pushBase").value.trim(),
       token: $("pushToken").value.trim(),
       channels: collectPushChannels()
@@ -2268,6 +2323,28 @@
       loadNotify();
     }).catch(function(e){
       $("pushTestMsg").textContent = e.message;
+      toast(e.message, "err");
+    }).then(function(){ btn.disabled = false; });
+  };
+
+  $("whTest").onclick = function(){
+    var btn = this;
+    btn.disabled = true;
+    $("whTestMsg").textContent = "发送中…";
+    api("/api/notify/test", { method: "POST", body: {
+      mode: "webhook",
+      type: $("whType").value,
+      url: $("whUrl").value.trim(),
+      secret: $("whSecret").value.trim()
+    }}).then(function(r){
+      var okCh = (r.sent || []).filter(function(x){ return x.ok; })
+        .map(function(x){ return x.channel; });
+      $("whTestMsg").textContent = okCh.length
+        ? ("已送达：" + okCh.join("、")) : "接口返回成功但没有任何渠道回执";
+      toast("测试消息已发出", "ok");
+      loadNotify();
+    }).catch(function(e){
+      $("whTestMsg").textContent = e.message;
       toast(e.message, "err");
     }).then(function(){ btn.disabled = false; });
   };

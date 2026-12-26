@@ -99,10 +99,11 @@ METRICS_DEFAULT = {
 }
 
 
-# 消息推送 —— 调用 AutoDocker 的 /api/push，渠道与凭据都在那边，这里只存令牌
-#   enabled  : 总开关
-#   schedule : 定时点，每项自带要带哪几类内容（功耗 / 流量 / 开关机计划）
+# 消息推送 —— AutoDocker (/api/push) 与自定义 Webhook 两路并存，共用定时点与告警
+#   enabled  : AutoDocker 总开关
+#   schedule : 定时点，每项自带要带哪几类内容（功耗 / 流量 / 开关机计划 / 天气）
 #   threshold: 转速阈值告警，开机全速期间不判；要连续满 hold_min 分钟才发
+#   webhook  : 直连机器人或自建接口，不依赖 AutoDocker
 NOTIFY_DEFAULT = {
     "enabled": False,
     "base_url": "",
@@ -111,6 +112,7 @@ NOTIFY_DEFAULT = {
     "schedule": [],
     "threshold": {"enabled": False, "speed": 100, "hold_min": 5, "cooldown_min": 30},
     "alert": {"enabled": False},   # 气象预警推送
+    "webhook": {"enabled": False, "url": "", "type": "feishu", "secret": ""},
 }
 
 # 天气预报（晴川观象 qc-meteo，Token 用户自己去官网领取后填在页面上）
@@ -965,7 +967,8 @@ def _notify_loop():
         try:
             cfg = load_config()
             n = cfg.get("notify") or {}
-            if not n.get("enabled"):
+            wh = (n.get("webhook") or {})
+            if not (n.get("enabled") or wh.get("enabled")):
                 time.sleep(60)
                 continue
 
@@ -973,17 +976,21 @@ def _notify_loop():
             if not started:
                 started = True
                 c = notify.conf(cfg)
-                if c["base_url"] and c["token"]:
-                    log("消息推送已启动（%s，渠道 %s，定时点 %d 个，阈值 %s）"
-                        % (c["base_url"],
-                           "、".join(notify.CHANNEL_TEXT[x] for x in c["channels"]) or "全部已就绪",
-                           len(c["schedule"]),
-                           ("%d%% / 连续 %d 分钟 / 冷却 %d 分钟"
-                            % (c["threshold"]["speed"], c["threshold"]["hold_min"],
-                               c["threshold"]["cooldown_min"]))
-                           if c["threshold"]["enabled"] else "关闭"))
-                else:
-                    log("消息推送已开启，但地址或令牌没填 —— 暂不发送")
+                ways = []
+                if c["enabled"]:
+                    ways.append("AutoDocker(%s，渠道 %s)" % (
+                        c["base_url"] or "未填地址",
+                        "、".join(notify.CHANNEL_TEXT[x] for x in c["channels"]) or "全部已就绪"))
+                if c["webhook"]["enabled"]:
+                    ways.append("Webhook(%s，%s)" % (
+                        c["webhook"]["url"] or "未填地址",
+                        notify.WEBHOOK_TYPE_TEXT.get(c["webhook"]["type"], c["webhook"]["type"])))
+                log("消息推送已启动（%s，定时点 %d 个，阈值 %s）"
+                    % (" + ".join(ways), len(c["schedule"]),
+                       ("%d%% / 连续 %d 分钟 / 冷却 %d 分钟"
+                        % (c["threshold"]["speed"], c["threshold"]["hold_min"],
+                           c["threshold"]["cooldown_min"]))
+                       if c["threshold"]["enabled"] else "关闭"))
 
             fired = notify.tick(cfg, read_state())
             for f in fired:

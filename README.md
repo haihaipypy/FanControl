@@ -1,6 +1,6 @@
-# 风扇温控 · 飞牛 fnOS 应用
+# G2飞牛助手 · 飞牛 fnOS 应用
 
-一个飞牛 fnOS 应用（`.fpk`），把原来只能 SSH 敲命令的 `fan_control.sh` 换成**能点的可视化页面**，并补上了 fnOS 本身缺的**定时开关机**。
+G2飞牛助手是一个飞牛 fnOS 应用（`.fpk`），把原来只能 SSH 敲命令的 `fan_control.sh` 换成**能点的可视化页面**，并补上了 fnOS 本身缺的**定时开关机**。
 
 装进飞牛应用中心，桌面点图标就开。温控、统计、天气预报、电源计划、消息推送分在七个页签里：看着实时温度拖滑块、按曲线让风扇自己跑、开机先满速吹一遍、按星期排好开关机时间点、顺手看一眼天气和预警，全程不用开终端、不用记命令。
 
@@ -40,7 +40,7 @@ v1.7.0 之前所有卡片摊在一页，加一次功能就长一截，找东西�
 | **温控** | 分档曲线、检测间隔、迟滞与档位、开机全速、温控守护开关 |
 | **功耗流量** | 采集总开关；功耗与电费（实时功率、今日 / 本月电费、30 天柱状图、电价与分时电价）；网络流量（实时速率、今日 / 本月 / 开机累计、30 天柱状图、网卡明细、容器排行）；各自一块 CSV 导出 |
 | **定时** | 开关机计划表、下次开关机、RTC 闹钟、总开关 |
-| **推送** | AutoDocker 地址与令牌、渠道勾选、定时点（直接展开，可勾 功耗 / 流量 / 开关机计划 / 天气）、转速告警、天气预警、文案样式预览 |
+| **推送** | 并列的「AutoDocker 推送」与「Webhook 推送」两张卡（含飞书 / 钉钉 / 企微 / 通用 JSON / 纯文本）；下方共用推送设置（定时点、转速告警、天气预警）与文案样式预览 |
 | **系统** | 开机自启、访问密码、运行日志、版本号与项目链接 |
 
 三个细节：
@@ -112,7 +112,7 @@ v1.7.0 之前所有卡片摊在一页，加一次功能就长一截，找东西�
 | **渠道勾选** | 飞书 / Telegram / 钉钉 / 企业微信，不勾 = 交给 AutoDocker 发给所有已就绪渠道 |
 | **发送测试** | 填完地址和令牌先发一条验证，不用先保存 |
 
-<img src="docs/screenshots/05-notify.png" width="880" alt="推送页：AutoDocker 地址与令牌、渠道勾选、定时点、转速告警、文案预览">
+<img src="docs/screenshots/05-notify.png" width="880" alt="推送页：并列的 AutoDocker 与 Webhook 推送卡片、共用推送设置、文案预览">
 
 推到手机上长这样（飞书）：
 
@@ -477,16 +477,21 @@ RAPL 只覆盖 CPU 封装 + 内存，主板、硬盘、风扇、电源自身损�
 
 > 预警推送依赖天气缓存：天气没启用或没填 Token 时，这个开关不会产生任何推送（也不报错）。
 
-## 消息推送（v1.7.0 起）
+## 消息推送（v1.7.0 起，v2.0.0 新增 Webhook）
 
-推送本身不实现渠道，全部借道 [AutoDocker](https://github.com/haihaipypy/autodocker) 的 `POST /api/push`。
+两路推送在页面上**并列成两张卡、独立开关、并存发送**，共用下方同一份定时点、转速告警与天气预警：
 
-**为什么这么设计**：飞书 / Telegram / 钉钉 / 企业微信的凭据（token、chat_id、webhook）全在 AutoDocker 那边，FanControl 只存一个推送令牌。令牌泄了单独撤销即可，不用连管理员口令一起改；也不用在这个应用里再维护四套渠道配置。
+| 方式 | 说明 |
+| --- | --- |
+| **AutoDocker** | 借道 [AutoDocker](https://github.com/haihaipypy/autodocker) 的 `POST /api/push`，一个令牌覆盖飞书 / Telegram / 钉钉 / 企业微信，凭据集中在那边管理 |
+| **Webhook** | 直接 POST 到自己的机器人或自建接口，不依赖 AutoDocker；支持飞书 / 钉钉 / 企微自定义机器人（含加签），以及通用 JSON / 纯文本 |
 
-### 对接步骤
+两路都关着就不发任何推送；只开其中一路就只走那一路；两路都开则同一条消息各发一份。任何一路失败都不影响另一路，也不影响温控。
+
+### AutoDocker 对接步骤
 
 1. 打开 AutoDocker → **设置 → 消息推送接口 → 生成令牌**，复制那串令牌；
-2. 回到本应用「消息推送」卡片，填 **AutoDocker 地址**（如 `http://192.168.2.10:8080`）+ **令牌**；
+2. 回到本应用「AutoDocker 推送」卡片，填 **AutoDocker 地址**（如 `http://192.168.2.10:8080`）+ **令牌**；
 3. 点「发送测试」，能收到就说明整条链路通了；
 4. 勾渠道、加时间点、设阈值，最后点「保存推送设置」。
 
@@ -510,6 +515,32 @@ curl -X POST http://<AutoDocker>/api/push \
 令牌也可以放 `Authorization: Bearer <令牌>`。**我们两个头都带**，兼容不同客户端习惯。
 
 > ⚠️ `channel` 只接受**单个值**。所以这边多选渠道时会拆成多次请求再合并回执；四个全勾（或不勾）时发 `all`，交给 AutoDocker 自己挑已就绪的渠道 —— 一次请求，它内部并行发。
+
+### Webhook 直连（v2.0.0 起）
+
+不用部署 AutoDocker 也能收通知。在推送页的「Webhook 推送」卡片里勾启用、选格式、填地址，点「发送测试」验通，最后到下方「共用推送设置」点「保存推送设置」。
+
+**群机器人怎么拿地址**：进群 → **群设置 → 群机器人 → 添加自定义机器人**，复制生成的 Webhook 地址。
+
+| 推送格式 | 发送内容 | 适用场景 |
+| --- | --- | --- |
+| `feishu` | `{"msg_type":"text","content":{"text":"标题\n正文"}}` | 飞书群自定义机器人；填了「签名密钥」自动加 `X-Lark-Timestamp` / `X-Lark-Signature` |
+| `dingtalk` | `{"msgtype":"text","text":{"content":"标题\n正文"}}` | 钉钉群自定义机器人；填了「签名密钥」自动往 URL 追加 `timestamp` / `sign` |
+| `wecom` | `{"msgtype":"text","text":{"content":"标题\n正文"}}` | 企业微信群机器人 |
+| `json` | `{"title", "text", "content", "body", "timestamp"}` | 自建接收端（Cloudflare Worker / NAS 脚本 / Home Assistant 等） |
+| `text` | `text/plain` 的「标题\n正文」 | ntfy 一类只吃纯文本的 Webhook |
+
+飞书 / 钉钉 / 企微即便回 200，业务错误也藏在 JSON 的 `StatusCode` / `errcode` 里 —— 这边会读出来直接显示，不会把报错当成功。
+
+curl 等价形式（以飞书为例）：
+
+```bash
+curl -X POST 'https://open.feishu.cn/open-apis/bot/v2/hook/xxxxxxxx-xxxx-xxxx' \
+  -H 'Content-Type: application/json' \
+  -d '{"msg_type":"text","content":{"text":"标题\n正文"}}'
+```
+
+Webhook 发出的正文沿用下面那套「每项一块 + 分隔线 + 两字标签」的排版，四渠道与自建端看到的都是同一份纯文本。
 
 ### 定时推送
 
@@ -625,7 +656,8 @@ curl -X POST http://<AutoDocker>/api/push \
 
 | 现象 | 先看这里 |
 | --- | --- |
-| 「连不上」 | 地址端口对不对；AutoDocker 是否在跑；容器网络能不能互通 |
+| 「连不上」 | 地址端口对不对；AutoDocker 是否在跑；容器网络能不能互通；Webhook 地址有没有复制全 |
+| 「Webhook：…(x)」 | 飞书 / 钉钉 / 企微返回的业务错误，按括号里的错误码去对应平台查（常见是加签密钥不对或机器人已删除） |
 | 「推送接口未启用」 | 令牌还没在 AutoDocker 里生成（令牌为空时接口一律拒绝） |
 | 「令牌无效」 | 复制时带了空格，或者令牌被重置过 |
 | 「渠道 X 未就绪」 | AutoDocker 里那个渠道的凭据没配齐或开关是关的 |
@@ -936,7 +968,7 @@ fancontrol/
 │   ├── energy.py            功耗与电费统计（UPS / RAPL / 估算 / 分时电价）
 │   ├── ups.py               UPS 功率读取（NUT 协议直读，只读）
 │   ├── netflow.py           网络流量统计（/proc/net/dev + 容器）
-│   ├── notify.py            消息推送（AutoDocker /api/push）
+│   ├── notify.py            消息推送（AutoDocker /api/push + Webhook 直连）
 │   ├── weather.py           天气预报、气象预警与生活指数（晴川观象 qc-meteo）
 │   ├── server.py            Web 后端（零依赖 http.server）
 │   ├── bin/fanctrl          G2 风扇控制二进制（已内置，免手动下载）
@@ -1023,6 +1055,9 @@ cat /sys/class/rtc/rtc0/since_epoch; date +%s
 grep "\[power\]" /var/apps/FanControl/var/fan_control.log | tail -20
 ```
 闹钟值正确但机器不启动 → 问题在 **BIOS 没开 RTC 唤醒**，软件层面无解。
+
+**升级到 v2.0.1 后中文名变成「G2飞牛助手」，配置会丢吗？**
+不会。应用包名 `appname` 仍是 `FanControl`，数据目录 `/var/apps/FanControl` 不变，直接覆盖安装即可保留配置、历史统计与推送设置。原来的 AutoDocker 推送照常工作，Webhook 是新增的一路，默认关闭。
 
 **想彻底卸载回原样？**
 应用中心卸载即可。卸载脚本会自动：

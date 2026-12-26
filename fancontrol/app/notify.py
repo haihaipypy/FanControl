@@ -1,25 +1,29 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""消息推送 —— 把 FanControl 的统计与告警推到 AutoDocker 的 /api/push。
+"""消息推送 —— 把 G2飞牛助手的统计与告警推出去。
 
-三条设计原则：
+支持两路并存，共用同一份定时点、阈值告警与天气预警：
 
-1. **只做客户端，不实现渠道。** 飞书 / Telegram / 钉钉 / 企业微信的凭据全在
-   AutoDocker 那边，这边只存一个令牌。令牌泄了单独撤销即可，不会连管理员
-   口令一起漏。
-2. **渠道要按单值拆。** AutoDocker 的 `channel` 只接受单个值（all / feishu /
-   telegram / dingtalk / wecom），多选就得拆成多次请求再合并结果，不能指望
-   传个数组过去。
-3. **定时点用「日期 + 时间」做去重键并落盘。** 进程重启、应用升级都不会把
-   当天已经发过的点再补一遍 —— 重复推送比漏发更让人烦。
+1. **AutoDocker**（v1.7.0 起）：只存一个令牌，飞书 / Telegram / 钉钉 / 企业微信
+   的凭据全在 AutoDocker 那边。`channel` 只接受单个值，多选拆成多次请求。
+2. **Webhook**（v2.0.0 起）：直接 POST 到用户自己的机器人或自建接口，不依赖
+   AutoDocker。支持飞书、钉钉、企业微信自定义机器人（含飞书/钉钉加签），
+   以及通用 JSON / 纯文本两种自建服务格式。
+
+定时点用「日期 + 时间」做去重键并落盘，进程重启、应用升级都不会把当天
+已经发过的点再补一遍 —— 重复推送比漏发更让人烦。
 
 零第三方依赖，只用标准库。
 """
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 PKGVAR = os.environ.get("FAN_PKGVAR", "/var/apps/FanControl/var")
@@ -28,6 +32,10 @@ STATE_FILE = os.path.join(PKGVAR, "notify_state.json")
 CHANNELS = ("feishu", "telegram", "dingtalk", "wecom")
 CHANNEL_TEXT = {"all": "全部渠道", "feishu": "飞书", "telegram": "Telegram",
                 "dingtalk": "钉钉", "wecom": "企业微信"}
+WEBHOOK_TYPES = ("feishu", "dingtalk", "wecom", "json", "text")
+WEBHOOK_TYPE_TEXT = {"feishu": "飞书自定义机器人", "dingtalk": "钉钉自定义机器人",
+                     "wecom": "企业微信机器人", "json": "通用 JSON", "text": "纯文本"}
+WEBHOOK_URL_MAX = 1000
 TITLE_MAX = 200          # AutoDocker 侧按字符数限制
 BODY_MAX = 8192          # 按字节数限制
 MAX_SLOTS = 12
@@ -140,6 +148,20 @@ def norm_base(base):
     return base
 
 
+def norm_webhook(raw):
+    """Webhook 配置规整：地址必须是 http(s)，格式只留认识的五种。"""
+    if not isinstance(raw, dict):
+        raw = {}
+    url = str(raw.get("url") or "").strip()[:WEBHOOK_URL_MAX]
+    if url and not re.match(r"^https?://", url, re.I):
+        url = ""
+    typ = str(raw.get("type") or "feishu").strip().lower()
+    if typ not in WEBHOOK_TYPES:
+        typ = "feishu"
+    return {"enabled": bool(raw.get("enabled")), "url": url,
+            "type": typ, "secret": str(raw.get("secret") or "").strip()[:200]}
+
+
 def conf(cfg):
     n = (cfg or {}).get("notify") or {}
     return {
@@ -150,6 +172,7 @@ def conf(cfg):
         "schedule": norm_schedule(n.get("schedule")),
         "threshold": norm_threshold(n.get("threshold")),
         "alert": norm_alert(n.get("alert")),
+        "webhook": norm_webhook(n.get("webhook")),
         "timeout": DEFAULT_TIMEOUT,
     }
 
@@ -211,31 +234,139 @@ def _one(c, title, body, channel):
         return {"ok": False, "sent": [], "error": str(e)}
 
 
-def push(c, title, body, channels=None):
-    """推一条消息。返回 {ok, sent, error}，ok 表示至少一个渠道发出去了。"""
-    if not c.get("base_url"):
-        return {"ok": False, "sent": [], "error": "未填写推送地址"}
-    if not c.get("token"):
-        return {"ok": False, "sent": [], "error": "未填写推送令牌"}
+def _webhook_one(c, title, body, override=None):
+    """直接 POST 到自定义 Webhook，返回 {ok, sent, error}。"""
+    w = c.get("webhook") or {}
+    ov = override or {}
+    url = str(ov.get("url") if "url" in ov else w.get("url") or "").strip()[:WEBHOOK_URL_MAX]
+    typ = str(ov.get("type") if "type" in ov else w.get("type") or "feishu").strip().lower()
+    secret = str(ov.get("secret") if "secret" in ov else w.get("secret") or "").strip()[:200]
+    if typ not in WEBHOOK_TYPES:
+        typ = "feishu"
+    label = WEBHOOK_TYPE_TEXT[typ]
+    if not re.match(r"^https?://", url, re.I):
+        return {"ok": False, "sent": [], "error": "Webhook：未填写有效的 http(s) 地址"}
 
+    text = _clip_bytes((title or "").strip() + "\n" + (body or "").strip(), BODY_MAX)
+    headers = {"Content-Type": "application/json"}
+    ts = str(int(time.time()))
+
+    if typ == "feishu":
+        data = {"msg_type": "text", "content": {"text": text}}
+        if secret:
+            # 飞书加签：HMAC-SHA256(key = timestamp + "\n" + secret, msg = 空)
+            s = ts + "\n" + secret
+            sign = base64.b64encode(
+                hmac.new(s.encode("utf-8"), digestmod=hashlib.sha256).digest()
+            ).decode("ascii")
+            headers["X-Lark-Timestamp"] = ts
+            headers["X-Lark-Signature"] = sign
+        payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    elif typ == "dingtalk":
+        data = {"msgtype": "text", "text": {"content": text}}
+        if secret:
+            # 钉钉加签：HMAC-SHA256(key = secret, msg = timestamp + "\n" + secret)
+            s = ts + "\n" + secret
+            digest = hmac.new(secret.encode("utf-8"), s.encode("utf-8"), hashlib.sha256).digest()
+            sign = urllib.parse.quote_plus(base64.b64encode(digest).decode("ascii"))
+            url += ("&" if "?" in url else "?") + "timestamp=" + ts + "&sign=" + sign
+        payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    elif typ == "wecom":
+        payload = json.dumps({"msgtype": "text", "text": {"content": text}},
+                             ensure_ascii=False).encode("utf-8")
+    elif typ == "json":
+        payload = json.dumps({"title": title, "text": text, "content": text,
+                              "body": body, "timestamp": int(time.time())},
+                             ensure_ascii=False).encode("utf-8")
+    else:  # text —— ntfy 一类只吃纯文本的 webhook
+        headers["Content-Type"] = "text/plain; charset=utf-8"
+        payload = text.encode("utf-8")
+
+    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=c.get("timeout") or DEFAULT_TIMEOUT) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            d = json.loads(e.read().decode("utf-8", "replace"))
+            if isinstance(d, dict):
+                detail = str(d.get("errmsg") or d.get("StatusMessage")
+                             or d.get("message") or d.get("error") or "")
+        except Exception:
+            pass
+        return {"ok": False, "sent": [],
+                "error": "%s：%s" % (label, detail or ("HTTP %d" % e.code))}
+    except (urllib.error.URLError, OSError) as e:
+        return {"ok": False, "sent": [],
+                "error": "%s：连不上 —— %s" % (label, getattr(e, "reason", e))}
+    except Exception as e:
+        return {"ok": False, "sent": [], "error": "%s：%s" % (label, e)}
+
+    # 飞书 / 钉钉 / 企微即便回 200，业务错误也藏在 JSON 错误码里；
+    # 自建接口只按 HTTP 状态码判定，免得把 {"code":200} 误当失败。
+    if typ in ("feishu", "dingtalk", "wecom") and raw:
+        try:
+            data = json.loads(raw.decode("utf-8", "replace"))
+        except Exception:
+            data = {}
+        if isinstance(data, dict):
+            pairs = (("StatusCode", "StatusMessage"), ("code", "message")) \
+                if typ == "feishu" else (("errcode", "errmsg"),)
+            for k, msgk in pairs:
+                if k in data:
+                    try:
+                        v = int(data[k])
+                    except (TypeError, ValueError):
+                        continue
+                    if v != 0:
+                        detail = str(data.get(msgk) or "发送失败")
+                        return {"ok": False, "sent": [],
+                                "error": "%s：%s(%d)" % (label, detail, v)}
+                    break
+    return {"ok": True, "sent": [{"channel": "webhook:" + typ, "ok": True}], "error": ""}
+
+
+def push(c, title, body, channels=None, transport=None):
+    """推一条消息。transport=None 表示按配置发所有已启用通道，也可只发其中一路。"""
+    if transport not in (None, "autodocker", "webhook"):
+        transport = None
     title = (title or "").strip()[:TITLE_MAX]
     body = _clip_bytes((body or "").strip(), BODY_MAX)
     if not title and not body:
         return {"ok": False, "sent": [], "error": "标题与正文都为空"}
 
-    chans = norm_channels(channels if channels is not None else c.get("channels"))
-    # 没选 或 四个全选 → 发 all，交给 AutoDocker 挑已就绪的渠道。
-    # 中间档（1~3 个）AutoDocker 不支持，只能拆请求。
-    targets = ["all"] if (not chans or len(chans) == len(CHANNELS)) else chans
+    do_ad = transport in (None, "autodocker") and c.get("enabled")
+    do_wh = transport in (None, "webhook") and (c.get("webhook") or {}).get("enabled")
+    if not do_ad and not do_wh:
+        return {"ok": False, "sent": [], "error": "没有启用的推送方式"}
 
     sent, errors, any_ok = [], [], False
-    for ch in targets:
-        r = _one(c, title, body, ch)
+    if do_ad:
+        if not c.get("base_url"):
+            errors.append("AutoDocker：未填写推送地址")
+        elif not c.get("token"):
+            errors.append("AutoDocker：未填写推送令牌")
+        else:
+            chans = norm_channels(channels if channels is not None else c.get("channels"))
+            # 没选 或 四个全选 → 发 all，交给 AutoDocker 挑已就绪的渠道。
+            # 中间档（1~3 个）AutoDocker 不支持，只能拆请求。
+            targets = ["all"] if (not chans or len(chans) == len(CHANNELS)) else chans
+            for ch in targets:
+                r = _one(c, title, body, ch)
+                if r.get("ok"):
+                    any_ok = True
+                sent.extend(r.get("sent") or [])
+                if not r.get("ok"):
+                    errors.append("%s：%s" % (CHANNEL_TEXT.get(ch, ch),
+                                              r.get("error") or "发送失败"))
+    if do_wh:
+        r = _webhook_one(c, title, body)
         if r.get("ok"):
             any_ok = True
         sent.extend(r.get("sent") or [])
         if not r.get("ok"):
-            errors.append("%s：%s" % (CHANNEL_TEXT.get(ch, ch), r.get("error") or "发送失败"))
+            errors.append(r.get("error") or "Webhook：发送失败")
     return {"ok": any_ok, "sent": sent, "error": "" if any_ok else "；".join(errors)}
 
 
@@ -425,7 +556,7 @@ def build_daily(cfg, item, now=None):
         lines.append(SEP)     # 每块尾部封线，页脚就被自然隔开了
     lines.append("🕘 " + time.strftime("%H:%M", time.localtime(now)) + " 自动汇总")
 
-    title = "📊 FanControl 日报 · " + ymd
+    title = "📊 G2飞牛助手 日报 · " + ymd
     return title, "\n".join(lines)
 
 
@@ -609,7 +740,7 @@ def _prune(st, now=None):
 def tick(cfg, fan_state=None, now=None):
     """跑一轮检查：到点的定时推送 + 阈值推送。返回本轮真正发出去的记录。"""
     c = conf(cfg)
-    if not c["enabled"]:
+    if not (c["enabled"] or c["webhook"]["enabled"]):
         return []
 
     now = now or time.time()
@@ -727,21 +858,34 @@ def tick(cfg, fan_state=None, now=None):
     return fired
 
 
-def test(cfg, overrides=None):
+def test(cfg, overrides=None, mode=None):
     """页面上的「发一条测试」。overrides 让用户填完还没保存就能先验。"""
     c = conf(cfg)
     o = overrides or {}
+    stamp = "🕘 " + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
+    if mode == "webhook":
+        w = dict(c["webhook"])
+        w["enabled"] = True
+        for k in ("url", "type", "secret"):
+            if k in o:
+                w[k] = o[k]
+        c["webhook"] = norm_webhook(w)
+        body = ("✅ Webhook 地址与格式都通了。\n"
+                + SEP + "\n" + stamp
+                + "\n这条消息由 G2飞牛助手的「发送测试」发出。")
+        return push(c, "✅ G2飞牛助手 Webhook 测试", body, transport="webhook")
     if o.get("base_url") is not None:
         c["base_url"] = norm_base(o.get("base_url"))
     if o.get("token") is not None:
         c["token"] = str(o.get("token") or "").strip()[:200]
     if o.get("channels") is not None:
         c["channels"] = norm_channels(o.get("channels"))
+    c["enabled"] = True   # 测试按钮不受总开关限制，填完没保存也能先验
     body = ("✅ 地址、令牌、渠道都通了。\n"
             + SEP + "\n"
-            + "🕘 " + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime())
-            + "\n这条消息由风扇温控的「发送测试」发出。")
-    return push(c, "✅ FanControl 连接测试", body)
+            + stamp
+            + "\n这条消息由 G2飞牛助手的「发送测试」发出。")
+    return push(c, "✅ G2飞牛助手 连接测试", body, transport="autodocker")
 
 
 def last_result():
